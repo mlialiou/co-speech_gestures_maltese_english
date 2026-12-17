@@ -1,0 +1,921 @@
+---
+title: "Statis"
+author: "MARIA LIALIOU"
+date: "2026-05-26"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+################################################################################
+
+R code to reproduce data analyses for the paper "Co-speech gestures as a window
+onto word level prominence in Maltese English"
+
+################################################################################
+
+Please, e-mail me, if you find any mistakes or have any questions.
+
+################################################################################
+
+clean start
+```{r}
+rm(list = ls())
+```
+
+
+#Let's load the required libraries:
+```{r}
+library(ggplot2)
+library(tidyverse)
+library(tidybayes)
+library(effects)
+library(car)
+library(brms)
+library(emmeans)
+library(ggpubr)
+
+set.seed(666)
+```
+
+#Lets load the data:
+```{r}
+dfall <- read.csv("./DATA/maltese_df.csv")
+```
+
+##some wrangling:
+
+
+```{r}
+dfall <- dfall %>%
+  mutate(
+    apex_to_H_ALL_fnc_i = if_else(
+      apex_to_H_ALL_fnc_i == "Apex to H" & funcWord == TRUE,
+      "Apex to H (func)",
+      apex_to_H_ALL_fnc_i
+    )
+  )
+
+dfall <- dfall %>%
+  mutate(
+    WordsWithTones_extended_fncFIX2 = if_else(
+      WordsWithTones_extended_fncFIX2 == "H in same word" & funcWord == TRUE,
+      "H on function word",
+      WordsWithTones_extended_fncFIX2
+    )
+  )
+```
+
+```{r}
+# remove NAs
+df <- dfall %>% 
+  drop_na(apex_to_H_ALL_fnc)
+
+# # duplicate column
+# df <- df %>% 
+#   mutate(condition = apex_to_H_ALL_fnc_i)
+
+# as factor
+# df$condition <- as.factor(df$condition)
+
+df$apex_to_H_ALL_fnc_i <- factor(df$apex_to_H_ALL_fnc_i,
+                        levels = c("Apex to H*", "Apex to H", "Apex to H (func)"))
+
+# # colapse H on the same word and H on function word 
+# df <- df %>% 
+#   mutate(condition = fct_recode(condition, 
+#                                 "Apex to H" = "Apex to H (func)"))
+# df$condition <- factor(df$condition,
+#                         levels = c("Apex to H*", "Apex to H"))
+
+# calculate absolute distance
+df <- df %>% 
+  mutate(distance = (abs(apex_to_H_ALL_fnc) + 0.0001))
+
+
+```
+
+```{r}
+# remove NAs
+df2 <- dfall %>% 
+  drop_na(apex_to_SSyllMid_extended_fncFIX2)
+
+# # duplicate column
+# df2 <- df2 %>% 
+#   mutate(condition = WordsWithTones_extended_fncFIX2)
+
+# as factor
+# df2$condition <- as.factor(df2$condition)
+
+df2$WordsWithTones_extended_fncFIX2 <- factor(df2$WordsWithTones_extended_fncFIX2,
+                        levels = c("H* in same word", "H in same word", 
+                                   "H on function word", "No H"))
+
+# # colapse H on the same word and H on function word 
+# df2 <- df2 %>% 
+#   mutate(condition = fct_recode(condition, 
+#                                 "H in same word" = "H on function word")) # ?
+# df2$condition <- factor(df2$condition,
+#                         levels = c("H* in same word", "H in same word", 
+#                                    "H on function word", "No H"))
+
+# calculate absolute distance
+df2 <- df2 %>% 
+  mutate(distance = (abs(apex_to_SSyllMid_extended_fncFIX2) + 0.0001))
+
+
+```
+
+# Histogram with raw distances over all
+
+```{r}
+# Plot distances
+histGen <- df %>% 
+  ggplot(aes(x = apex_to_H_ALL_fnc)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "grey", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_H_ALL_fnc)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and tonal event in ms') +
+  ylab('Proportion\n') +
+  ggtitle('Distance of apex and tonal event') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+        panel.background = element_rect(fill = NA, colour = "black"))
+histGen
+
+ggsave(
+  filename = "histGen.png",
+  plot = histGen,
+  width = 15,          # Width dimension
+  height = 10,         # Height dimension
+  units = "cm",       # Units: "in" (inches), "cm", or "mm"
+  dpi = 400           # High-resolution print quality
+)
+```
+
+## mean and sd:
+```{r}
+round(mean(df$apex_to_H_ALL_fnc),1) # 99.4
+round(sd(df$apex_to_H_ALL_fnc),1) # 165.7
+```
+
+# Split by tonal event: 
+
+## Histogram with raw distances for H*
+```{r}
+# Plot distances
+histGenH_star <- df %>% 
+  filter(apex_to_H_ALL_fnc_i == "Apex to H*") %>% 
+  ggplot(aes(x = apex_to_H_ALL_fnc)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "#7570B3", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_H_ALL_fnc)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and H* in ms') +
+  ylab('Proportion\n') +
+  ggtitle('Distance of apex and H*') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+        panel.background = element_rect(fill = NA, colour = "black"))
+histGenH_star
+```
+
+## mean and sd
+```{r}
+star <- df %>% 
+  subset(apex_to_H_ALL_fnc_i == "Apex to H*")
+
+# Get mean distance and sd
+round(mean(star$apex_to_H_ALL_fnc),1) # 47
+round(sd(star$apex_to_H_ALL_fnc),1) # 106.5
+```
+
+## Histogram with raw distances for H
+```{r}
+# Plot distances
+histGenEarlyH <- df %>% 
+  filter(apex_to_H_ALL_fnc_i == "Apex to H") %>% 
+  ggplot(aes(x = apex_to_H_ALL_fnc)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "#D95F02", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_H_ALL_fnc)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and H in ms') +
+  ylab('Proportion\n') +
+  ggtitle('Distance of apex and H') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+        panel.background = element_rect(fill = NA, colour = "black"))
+histGenEarlyH
+```
+
+## mean and sd
+```{r}
+H <- df %>% 
+  subset(apex_to_H_ALL_fnc_i == "Apex to H")
+
+# Get mean distance and sd
+round(mean(H$apex_to_H_ALL_fnc),1) # 172.1
+round(sd(H$apex_to_H_ALL_fnc),1) # 232.5
+```
+
+
+## Histogram with raw distances for H on function word
+```{r}
+# Plot distances
+histGenEarlyHfunc <- df %>% 
+  filter(apex_to_H_ALL_fnc_i == "Apex to H (func)") %>% 
+  ggplot(aes(x = apex_to_H_ALL_fnc)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "#E6AB02", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_H_ALL_fnc)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-800, 800),
+                     breaks = seq(-800, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and H (func) in ms') +
+  ylab('Proportion\n') +
+  ggtitle('Distance of apex and H (func)') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+        panel.background = element_rect(fill = NA, colour = "black"))
+histGenEarlyHfunc
+```
+
+## mean and sd
+```{r}
+Hfunc <- df %>% 
+  subset(apex_to_H_ALL_fnc_i == "Apex to H (func)")
+
+# Get mean distance and sd
+round(mean(Hfunc$apex_to_H_ALL_fnc),1) # 205
+round(sd(Hfunc$apex_to_H_ALL_fnc),1) # 200.4
+```
+
+## put together all three figures:
+```{R}
+tonalevents <- ggarrange(histGenH_star, histGenEarlyH, histGenEarlyHfunc, ncol = 1)
+tonalevents +
+  ggtitle('Distances of apex and tonal event') +
+  theme(plot.title = element_text(size = 16, hjust = 0.5, face = 'bold'))
+
+ggsave(
+  filename = "tonalevents.png",
+  plot = tonalevents,
+  width = 15,          # Width dimension
+  height = 15,         # Height dimension
+  units = "cm",       # Units: "in" (inches), "cm", or "mm"
+  dpi = 400           # High-resolution print quality
+)
+```
+
+# SYL MID
+## Histogram with raw distances overall but with syll mid as anchor point
+```{r}
+# Plot distances
+histGen_ss <- df2 %>% 
+  ggplot(aes(x = apex_to_SSyllMid_extended_fncFIX2)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "grey", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_SSyllMid_extended_fncFIX2)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and mid of stressed syllable in ms') +
+  ylab('Proportion\n') +
+  ggtitle('Distance of apex and mid of stressed syllable') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+         panel.background = element_rect(fill = NA, colour = "black"))
+histGen_ss
+
+ggsave(
+  filename = "histGenSS.png",
+  plot = histGen_ss,
+  width = 15,          # Width dimension
+  height = 10,         # Height dimension
+  units = "cm",       # Units: "in" (inches), "cm", or "mm"
+  dpi = 400           # High-resolution print quality
+)
+```
+
+## mean and sd:
+```{r}
+round(mean(df2$apex_to_SSyllMid_extended_fncFIX2),1) # 31.8
+round(sd(df2$apex_to_SSyllMid_extended_fncFIX2),1) # 129.7
+```
+
+# Split by condition:
+
+## Histogram with raw distances but with syll mid as anchor point for H*
+```{r}
+# Plot distances
+histGenH_star_ss <- df2 %>% 
+  filter(WordsWithTones_extended_fncFIX2 == "H* in same word") %>% 
+  ggplot(aes(x = apex_to_SSyllMid_extended_fncFIX2)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "#7570B3", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_SSyllMid_extended_fncFIX2)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and mid of stressed syllable in ms') +
+  ylab('Proportion\n') +
+  ggtitle('H* in same word') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+         panel.background = element_rect(fill = NA, colour = "black"))
+histGenH_star_ss
+```
+
+## mean and sd
+```{r}
+star_ss <- df2 %>% 
+  subset(WordsWithTones_extended_fncFIX2 == "H* in same word")
+
+# Get mean distance and sd
+round(mean(star_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 44.6
+round(sd(star_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 120.8
+```
+
+## Histogram with raw distances but with syll mid as anchor point for H
+```{r}
+# Plot distances
+histGenH_H_ss <- df2 %>% 
+  filter(WordsWithTones_extended_fncFIX2 == "H in same word") %>% 
+  ggplot(aes(x = apex_to_SSyllMid_extended_fncFIX2)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "#D95F02", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_SSyllMid_extended_fncFIX2)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and mid of stressed syllable in ms') +
+  ylab('Proportion\n') +
+  ggtitle('H in same word') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+         panel.background = element_rect(fill = NA, colour = "black"))
+histGenH_H_ss
+```
+
+## mean and sd
+```{r}
+H_ss <- df2 %>% 
+  subset(WordsWithTones_extended_fncFIX2 == "H in same word")
+
+# Get mean distance and sd
+round(mean(H_ss$apex_to_SSyllMid_extended_fncFIX2),1) # -16.5
+round(sd(H_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 226.3
+```
+
+## Histogram with raw distances but with syll mid as anchor point for H on func
+```{r}
+# Plot distances
+histGenEarlyHfunc_ss <- df2 %>% 
+  filter(WordsWithTones_extended_fncFIX2 == "H on function word") %>% 
+  ggplot(aes(x = apex_to_SSyllMid_extended_fncFIX2)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "#E6AB02", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_SSyllMid_extended_fncFIX2)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and mid of stressed syllable in ms') +
+  ylab('Proportion\n') +
+  ggtitle('H on preceding function word') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+         panel.background = element_rect(fill = NA, colour = "black"))
+histGenEarlyHfunc_ss
+```
+
+## mean and sd
+```{r}
+Hfunc_ss <- df2 %>% 
+  subset(WordsWithTones_extended_fncFIX2 == "H on function word")
+
+# Get mean distance and sd
+round(mean(Hfunc_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 22.9
+round(sd(Hfunc_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 120.9
+```
+
+## Histogram with raw distances but with syll mid as anchor point for no H
+```{r}
+# Plot distances
+histGen_noH_ss <- df2 %>% 
+  filter(WordsWithTones_extended_fncFIX2 == "No H") %>% 
+  ggplot(aes(x = apex_to_SSyllMid_extended_fncFIX2)) +
+  geom_histogram(aes(y = ..count../sum(..count..)),
+                 color = "black", fill = "forestgreen", binwidth = 16.5) +
+  geom_vline(aes(xintercept = mean(apex_to_SSyllMid_extended_fncFIX2)),
+            color="#E7298A", linetype = "dashed", linewidth = 1) +
+  scale_x_continuous(limits = c(-600, 800),
+                     breaks = seq(-600, 800, 100)) +
+  #scale_y_continuous(limits = c(0, 60),
+  #                   breaks = seq(0, 60, 10)) +
+  xlab('\nDistance of apex and mid of stressed syllable in ms') +
+  ylab('Proportion\n') +
+  ggtitle('No H* or H in same word') +
+  theme_minimal() +
+  theme(plot.title = element_text(size = 14, hjust = 0.5, face = 'bold'),
+        axis.title = element_text(size = 12),
+        axis.text.x = element_text(size = 10),
+        axis.text.y = element_text(size = 10),
+         panel.background = element_rect(fill = NA, colour = "black"))
+histGen_noH_ss
+```
+
+## mean and sd
+```{r}
+noH_ss <- df2 %>% 
+  subset(WordsWithTones_extended_fncFIX2 == "No H")
+
+# Get mean distance and sd
+round(mean(noH_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 22.3
+round(sd(noH_ss$apex_to_SSyllMid_extended_fncFIX2),1) # 116.6
+```
+
+
+## put together all three figures:
+```{R}
+tonalevents2 <- ggarrange(histGenH_star_ss, histGenH_H_ss, histGenEarlyHfunc_ss,
+                         histGen_noH_ss, ncol = 1)
+tonalevents2 +
+  ggtitle('Distances of apex and tonal event') +
+  theme(plot.title = element_text(size = 16, hjust = 0.5, face = 'bold'))
+
+ggsave(
+  filename = "tonalevents2.png",
+  plot = tonalevents2,
+  width = 15,          # Width dimension
+  height = 20,         # Height dimension
+  units = "cm",       # Units: "in" (inches), "cm", or "mm"
+  dpi = 400           # High-resolution print quality
+)
+```
+
+Split by tonal event:
+
+
+################################################################################
+
+# Research question: Can these so called early peaks in MaltEN function as gestural 
+anchors in a similar way to pitch accents?
+```{r}
+counts <- df %>%
+  group_by(apex_to_H_ALL_fnc_i) %>%
+  summarise(count = n())
+# 310 apecies in total. 202/310 apex with a H*, 25/310 with a H, 83/310 with a H on func
+
+proportions <- df %>%
+  count(apex_to_H_ALL_fnc_i) %>%
+  mutate(proportion = n / sum(n))
+# 65% apex with a H*, 8% apex with a H, 27% apex with a H on func
+
+counts2 <- df2 %>% 
+  group_by(WordsWithTones_extended_fncFIX2) %>% 
+  summarise(count = n())
+# 376 apecies in total. 202/376 H*, 25/376 H, 45/376 H func, 104/276 no H
+
+proportions2 <- df2 %>%
+  count(WordsWithTones_extended_fncFIX2) %>%
+  mutate(proportion = n / sum(n))
+# 54% apex with a H*, 7% apex with a H, 12% H func, 28% no H
+
+```
+
+## define priors:
+```{r}
+##############################################################
+#      set weakly informative and/or regularizing priors:
+##############################################################
+# normal
+priors1 <- c(set_prior("normal(0, 300)", class = "Intercept"),
+            set_prior("normal(0, 150)", class = "b"),
+            set_prior("normal(0, 200)", class = "sd"),
+            set_prior("normal(0, 200)", class = "sigma")
+           ) 
+# lognormal
+priors2 <- c(
+  set_prior("normal(0, 3)", class = "Intercept"),
+  set_prior("normal(0, 1)", class = "b"),
+  set_prior("lognormal(0, 0.5)", class = "sd"),
+  set_prior("lognormal(0, 0.5)", class = "sigma")
+)
+```
+
+# compare all levels with raw distances:
+```{r}
+mdl_timing <- brm(apex_to_H_ALL_fnc ~ apex_to_H_ALL_fnc_i +
+                  (1 | word_ID),
+                data = df,
+                family = gaussian(),
+                # priors
+                prior = priors1,
+                # MCMC settings
+                cores = 4L, seed = 666,
+                chains = 4, warmup = 2000,
+                control = list(adapt_delta = 0.99, max_treedepth = 15),
+               # backend = "cmdstanr", 
+               threads = threading(4),
+                iter = 4000)
+ 
+save(mdl_timing, file = "mdl_timing.RData")
+load("mdl_timing.RData")
+
+pp_check(mdl_timing, ndraws = 100)
+plot(mdl_timing)
+
+summary(mdl_timing)
+
+hypothesis(mdl_timing, "Intercept < Intercept + apex_to_H_ALL_fnc_iApextoH") # apex to H* comes earlier than H
+hypothesis(mdl_timing, "Intercept < Intercept + apex_to_H_ALL_fnc_iApextoHfunc ") # apex to H* comes earlier than H func
+hypothesis(mdl_timing, "Intercept + apex_to_H_ALL_fnc_iApextoH < Intercept + apex_to_H_ALL_fnc_iApextoHfunc") # apex to H comes earlier than H on function word
+```
+
+```{r}
+# Show distributions
+# Compute estimated marginal means on log-scale
+em_mdl <- emmeans(mdl_timing, ~ apex_to_H_ALL_fnc_i)
+
+print(em_mdl)
+```
+
+```{r}
+plot(em_mdl)
+```
+
+```{r}
+# Show distribution comparison
+em_mdl_ <- pairs(emmeans(mdl_timing, ~ apex_to_H_ALL_fnc_i))
+
+print(em_mdl_)
+```
+
+```{r}
+# Standard plot
+plot(em_mdl_)
+```
+
+```{r}
+# Make a pretty plot
+# Convert the results into a data frame for ggplot
+em_data <- as.data.frame(em_mdl_) %>% 
+  mutate(contrast = factor(contrast, levels = c("(Apex to H*) - Apex to H", "(Apex to H*) - Apex to H (func)", "Apex to H - Apex to H (func)")))
+
+# If the result contains 'estimate' and 'SE' columns (for example), use those
+meanestimatesdiff <- ggplot(em_data, aes(x = contrast, y = estimate, ymin = lower.HPD, ymax = upper.HPD)) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
+  # Add black outline to error bars
+  geom_errorbar(width = 0.2, color = "black", linewidth = 2.5) +  # Black outline for error bars
+  # Add pink error bars (inner)
+  geom_errorbar(width = 0.195, color = "#E7298A", linewidth = 1.5) +   # Error bar color
+  geom_point(size = 5, color = "black", fill = "#E7298A",  shape = 21) +  # Increase size of points and set their color
+  coord_flip() +
+  labs(title = "Model Comparison: \n Distance by tonal event",
+       x = NULL,  # Keep the label for x-axis
+       y = "Estimated difference in ms") +
+  #scale_y_continuous(breaks = seq(-25, 150, by = 25), limits = c(-25, 150)) + 
+  scale_x_discrete(breaks=c("(Apex to H*) - Apex to H", "(Apex to H*) - Apex to H (func)", "Apex to H - Apex to H (func)"),
+        labels=c("Apex to H* - Apex to H", "Apex to H* - Apex to H (func)", "Apex to H - Apex to H (func)")) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 14),
+        axis.text.x = element_text(size = 12),
+        axis.title.x = element_text(size = 14),
+        axis.text.y = element_text(size = 14))  # Remove the y-axis tick labels
+meanestimatesdiff
+```
+
+Posterior distribution values:
+```{r}
+# Extract posterior samples
+posterior_samples <- as_draws_df(mdl_timing)
+posterior_samples <- posterior_samples %>% 
+  mutate(Apext_to_HStar = b_Intercept,
+         Apext_to_H = b_Intercept + b_apex_to_H_ALL_fnc_iApextoH,
+         Apex_to_Hfnc = b_Intercept + b_apex_to_H_ALL_fnc_iApextoHfunc) 
+
+
+# Make a pretty plot
+# Convert posterior samples to a data frame
+df_posterior <- as.data.frame(posterior_samples)
+
+# Reshape the data for ggplot2
+dfpost_long <- pivot_longer(df_posterior, 
+                            cols = c("Apext_to_HStar", "Apext_to_H", "Apex_to_Hfnc"),
+                        names_to = "parameter", values_to = "value")
+
+dfpost_long_Hstar <- dfpost_long %>% 
+  subset(parameter == "Apext_to_HStar")
+
+dfpost_long_H <- dfpost_long %>% 
+  subset(parameter == "Apext_to_H")
+
+dfpost_long_Hfunc <- dfpost_long %>% 
+  subset(parameter == "Apex_to_Hfnc")
+
+# Compute 95% credible intervals
+ci_df <- dfpost_long %>%
+  group_by(parameter) %>%
+  summarise(lower = quantile(value, 0.025),
+            upper = quantile(value, 0.975),
+            median = median(value))
+
+# Create a ggplot with `geom_area()` to manually plot the posterior densities
+postdens <- ggplot() +
+  geom_area(data = dfpost_long_Hstar, aes(x = value, fill = parameter),
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_area(data = dfpost_long_H, aes(x = value, fill = parameter),
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_area(data = dfpost_long_Hfunc, aes(x = value, fill = parameter),
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_rect(data = ci_df, aes(xmin = lower, xmax = upper, ymin = 0, ymax = Inf, fill = parameter), 
+            alpha = 0.3, inherit.aes = FALSE) +
+  geom_segment(data = ci_df, aes(x = lower, xend = upper, y = 0.0005, yend = 0.0005),  # CI line at bottom
+               color = "black", linewidth = 1.5) +
+  geom_point(data = ci_df, aes(x = median, y = 0.0005),  # Median black dot
+             color = "black", size = 4, shape = 20, show.legend = FALSE) + 
+  scale_fill_manual(values = c("#E6AB02", "#D95F02", "#7570B3"),
+                    labels=c("Apex to H (func)", "Apex to H", "Apex to H*")) +  
+  #scale_color_manual(values = c("#7570B3", "#D95F02","#E6AB02"), guide = "none") +  # Match colors but hide legend
+  ggtitle("Posterior Distributions \n of Model Parameters") +
+  xlab("Parameter Estimates") + 
+  ylab("Density") +
+  guides(fill=guide_legend(title="")) +
+  #scale_x_continuous(breaks = seq(-1, 6, by = 1), limits = c(-1, 6)) + 
+  scale_y_continuous(expand = c(0, 0)) +  
+  #scale_x_continuous(expand = c(0, 0)) +  
+  theme_minimal(base_size = 14) +  
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 14), 
+    axis.text.y = element_text(size = 12), 
+    axis.text.x = element_text(size = 12), 
+    #legend.position = "top",
+    panel.grid.major = element_line(color = "grey90"),  
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = NA, colour = "black")
+  )
+postdens
+```
+
+combine plot:
+```{r}
+mdl1 <- ggarrange(postdens, meanestimatesdiff, ncol = 1)
+
+ggsave(
+  filename = "mdl1.png",
+  plot = mdl1,
+  width = 15,          # Width dimension
+  height = 20,         # Height dimension
+  units = "cm",       # Units: "in" (inches), "cm", or "mm"
+  dpi = 300           # High-resolution print quality
+)
+```
+
+
+# compare all levels with raw distances:
+```{r}
+mdl_timing_ss <- brm(apex_to_SSyllMid_extended_fncFIX2 ~ 
+                       WordsWithTones_extended_fncFIX2 +
+                  (1 | word_ID),
+                data = df2,
+                family = gaussian(),
+                # priors
+                prior = priors1,
+                # MCMC settings
+                cores = 4L, seed = 666,
+                chains = 4, warmup = 2000,
+                control = list(adapt_delta = 0.99, max_treedepth = 15),
+               # backend = "cmdstanr", 
+               threads = threading(4),
+                iter = 4000)
+ 
+save(mdl_timing_ss, file = "mdl_timing_ss.RData")
+load("mdl_timing_ss.RData")
+
+pp_check(mdl_timing_ss, ndraws = 100)
+plot(mdl_timing_ss)
+
+summary(mdl_timing_ss)
+
+hypothesis(mdl_timing_ss, "Intercept > Intercept + WordsWithTones_extended_fncFIX2Hinsameword") # apex to come later when H* vs H on same word
+hypothesis(mdl_timing_ss, "Intercept > Intercept + WordsWithTones_extended_fncFIX2Honfunctionword") # no diff
+hypothesis(mdl_timing_ss, "Intercept > Intercept + WordsWithTones_extended_fncFIX2NoH") # no diff but tendency for no H being earlier
+hypothesis(mdl_timing_ss, "Intercept + WordsWithTones_extended_fncFIX2Hinsameword < Intercept + WordsWithTones_extended_fncFIX2Honfunctionword") # no diff
+
+hypothesis(mdl_timing_ss, "Intercept + WordsWithTones_extended_fncFIX2Hinsameword < Intercept + WordsWithTones_extended_fncFIX2NoH") # no diff
+
+hypothesis(mdl_timing_ss, "Intercept + WordsWithTones_extended_fncFIX2Honfunctionword < Intercept + WordsWithTones_extended_fncFIX2NoH") # no diff
+```
+
+```{r}
+# Show distributions
+# Compute estimated marginal means on log-scale
+em_mdl_ss <- emmeans(mdl_timing_ss, ~ WordsWithTones_extended_fncFIX2)
+
+print(em_mdl_ss)
+```
+
+```{r}
+plot(em_mdl_ss)
+```
+
+```{r}
+# Show distribution comparison
+em_mdl_ss_ <- pairs(emmeans(mdl_timing_ss, ~ WordsWithTones_extended_fncFIX2))
+
+print(em_mdl_ss_)
+```
+
+```{r}
+# Standard plot
+plot(em_mdl_ss_)
+```
+
+```{r}
+# Make a pretty plot
+# Convert the results into a data frame for ggplot
+em_data_ss <- as.data.frame(em_mdl_ss_) %>% 
+  mutate(contrast = factor(contrast, levels = c("(H* in same word) - H in same word", 
+                                                "(H* in same word) - H on function word", 
+                                                "(H* in same word) - No H", 
+                                                "H in same word - H on function word", 
+                                                "H in same word - No H", 
+                                                "H on function word - No H")))
+
+# If the result contains 'estimate' and 'SE' columns (for example), use those
+meanestimatesdiff_ss <- ggplot(em_data_ss, aes(x = contrast, y = estimate, ymin = lower.HPD, ymax = upper.HPD)) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
+  # Add black outline to error bars
+  geom_errorbar(width = 0.2, color = "black", linewidth = 2.5) +  # Black outline for error bars
+  # Add yellow error bars (inner)
+  geom_errorbar(width = 0.195, color = "#E7298A", linewidth = 1.75) +   # Error bar color
+  geom_point(size = 5, color = "black", fill = "#E7298A",  shape = 21) +  # Increase size of points and set their color
+  coord_flip() +
+  labs(title = "Model Comparison: \n Distance by tonal event",
+       x = NULL,  # Keep the label for x-axis
+       y = "Estimated difference in ms") +
+  #scale_y_continuous(breaks = seq(-25, 150, by = 25), limits = c(-25, 150)) + 
+  scale_x_discrete(breaks=c("(H* in same word) - H in same word", 
+                            "(H* in same word) - H on function word", 
+                            "(H* in same word) - No H", 
+                            "H in same word - H on function word", 
+                            "H in same word - No H", 
+                            "H on function word - No H"),
+        labels=c("H* in same word - H in same word", 
+                 "H* in same word - H on function word", 
+                 "H* in same word - No H (*)", 
+                 "H in same word - H on function word", 
+                 "H in same word - No H (*)", 
+                 "H on function word - No H (*)")) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 14),
+        axis.text.x = element_text(size = 12),
+        axis.title.x = element_text(size = 14),
+        axis.text.y = element_text(size = 14))  # Remove the y-axis tick labels
+meanestimatesdiff_ss
+```
+
+Posterior distribution values:
+
+```{r}
+# Extract posterior samples
+posterior_samples <- as_draws_df(mdl_timing_ss)
+posterior_samples <- posterior_samples %>% 
+  mutate(HStar = b_Intercept,
+         H = b_Intercept + b_WordsWithTones_extended_fncFIX2Hinsameword,
+         Hfnc = b_Intercept + b_WordsWithTones_extended_fncFIX2Honfunctionword,
+         NoH = b_Intercept + b_WordsWithTones_extended_fncFIX2NoH) 
+
+
+# Make a pretty plot
+# Convert posterior samples to a data frame
+df_posterior <- as.data.frame(posterior_samples)
+
+# Reshape the data for ggplot2
+dfpost_long_ss <- pivot_longer(df_posterior, 
+                            cols = c("HStar", "H", "Hfnc", "NoH"),
+                        names_to = "parameter", values_to = "value")
+
+dfpost_long_Hstar_ss <- dfpost_long_ss %>% 
+  subset(parameter == "HStar")
+
+dfpost_long_H_ss <- dfpost_long_ss %>% 
+  subset(parameter == "H")
+
+dfpost_long_Hfunc_ss <- dfpost_long_ss %>% 
+  subset(parameter == "Hfnc")
+
+dfpost_long_noH_ss <- dfpost_long_ss %>% 
+  subset(parameter == "NoH")
+
+# Compute 95% credible intervals
+ci_df_ss <- dfpost_long_ss %>%
+  group_by(parameter) %>%
+  summarise(lower = quantile(value, 0.025),
+            upper = quantile(value, 0.975),
+            median = median(value))
+
+# Create a ggplot with `geom_area()` to manually plot the posterior densities
+postdens_ss <- ggplot() +
+  geom_area(data = dfpost_long_Hstar_ss, aes(x = value, fill = parameter), alpha = 0.5,
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_area(data = dfpost_long_H_ss, aes(x = value, fill = parameter), alpha = 0.5,
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_area(data = dfpost_long_Hfunc_ss, aes(x = value, fill = parameter), alpha = 0.5,
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_area(data = dfpost_long_noH_ss, aes(x = value, fill = parameter), alpha = 0.5,
+            stat = "density", alpha = 0.8, color = "black", linewidth = 0.5) +  # Posterior density
+  geom_rect(data = ci_df_ss, aes(xmin = lower, xmax = upper, ymin = 0, ymax = Inf, fill = parameter), 
+            alpha = 0.3, inherit.aes = FALSE) +
+  geom_segment(data = ci_df_ss, aes(x = lower, xend = upper, y = 0.0005, yend = 0.0005),  # CI line at bottom
+               color = "black", linewidth = 1.5) +
+  geom_point(data = ci_df_ss, aes(x = median, y = 0.0005),  # Median black dot
+             color = "black", size = 4, shape = 20, show.legend = FALSE) + 
+  scale_fill_manual(values = c("#D95F02","#E6AB02", "#7570B3", "forestgreen"),
+                    labels=c("Apex to mid of stressed syll for H in content words", "Apex to mid of stressed syll for H on func words", "Apex to mid of stressed syll for H* in content words", "Apex to mid of stressed syll in content words with No H(*)")) +  
+  ggtitle("Posterior Distributions \n of Model Parameters") +
+  #+ facet_wrap( ~ parameter, ncol = 1) +
+  xlab("Parameter Estimates") + 
+  ylab("Density") +
+  guides(fill=guide_legend(title="")) +
+  #scale_x_continuous(breaks = seq(-1, 6, by = 1), limits = c(-1, 6)) + 
+  scale_y_continuous(expand = c(0, 0)) +  
+  #scale_x_continuous(expand = c(0, 0)) +  
+  theme_minimal(base_size = 14) +  
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 14), 
+    axis.text.y = element_text(size = 12), 
+    axis.text.x = element_text(size = 12), 
+   # legend.position = "top",
+    panel.grid.major = element_line(color = "grey90"),  
+    panel.grid.minor = element_blank()
+  )
+postdens_ss
+```
+
+combine plot:
+```{r}
+mdl2 <- ggarrange(postdens_ss, meanestimatesdiff_ss, ncol = 1)
+
+ggsave(
+  filename = "mdl2.png",
+  plot = mdl2,
+  width = 25,          # Width dimension
+  height = 20,         # Height dimension
+  units = "cm",       # Units: "in" (inches), "cm", or "mm"
+  dpi = 300           # High-resolution print quality
+)
+```
+
+
+
